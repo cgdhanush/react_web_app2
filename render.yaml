@@ -1,0 +1,16 @@
+# Render Blueprint: the React settings Mini App as a static site.
+# This repo (webapp/) is the root. Set VITE_API_URL (the Lambda Function URL)
+# in the Render dashboard when prompted.
+services:
+  - type: web
+    name: trading-sync-webapp
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        sync: false
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: no-cache

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { call } from '../api.js'
 
-const EMPTY = { collection: '', notion_db: '', title_field: '_id', exclude: '' }
+const EMPTY = { database: '', collection: '', notion_db: '', title_field: '_id', exclude: '' }
 
 export default function Tables({ state, run }) {
   const [form, setForm] = useState(EMPTY)
@@ -11,6 +11,10 @@ export default function Tables({ state, run }) {
   const [detectError, setDetectError] = useState('')
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+  // Changing the database clears the collection, since it belongs to the old one.
+  const setDatabase = (e) => setForm({ ...form, database: e.target.value, collection: '' })
+  const collections = state.sources[form.database] || []
+  const formKey = form.database && form.collection ? `${form.database}.${form.collection}` : ''
 
   const autodetect = async () => {
     setBusy('detect')
@@ -34,22 +38,25 @@ export default function Tables({ state, run }) {
 
   const edit = (t) =>
     setForm({
+      database: t.database,
       collection: t.collection,
       notion_db: t.notion_db,
       title_field: t.title_field,
       exclude: (t.exclude || []).join(', '),
     })
 
-  const unlink = (c) => {
-    if (window.confirm(`Unlink ${c}? Notion pages stay where they are.`)) run('delete_table', { collection: c })
+  const unlink = (key) => {
+    if (window.confirm(`Unlink ${key}? Notion pages stay where they are.`)) run('delete_table', { key })
   }
 
-  const reset = (c) => {
-    if (window.confirm(`Forget sync state for ${c}? The next sync rewrites every record (no duplicates).`))
-      run('reset_table', { collection: c })
+  const reset = (key) => {
+    if (window.confirm(`Forget sync state for ${key}? The next sync rewrites every record (no duplicates).`))
+      run('reset_table', { key })
   }
 
-  const unlinked = suggestions?.filter((s) => !s.linked) || []
+  // Use live links, so a suggestion disappears as soon as it is linked.
+  const linkedKeys = new Set(state.tables.map((t) => t.key))
+  const unlinked = suggestions?.filter((s) => !linkedKeys.has(s.key)) || []
 
   return (
     <>
@@ -57,9 +64,9 @@ export default function Tables({ state, run }) {
         <h3>Linked tables</h3>
         {state.tables.length === 0 && <p className="muted">Nothing linked yet. Use Auto-detect or the form below.</p>}
         {state.tables.map((t) => (
-          <div className="item" key={t.collection}>
+          <div className="item" key={t.key}>
             <div>
-              <b>{t.collection}</b>
+              <b>{t.collection}</b> <span className="muted small">in {t.database}</span>
               <div className="muted small mono">→ {t.notion_db}</div>
               <div className="muted small">
                 title: {t.title_field}
@@ -68,8 +75,8 @@ export default function Tables({ state, run }) {
             </div>
             <div className="actions">
               <button className="link" onClick={() => edit(t)}>Edit</button>
-              <button className="link" onClick={() => reset(t.collection)}>Reset</button>
-              <button className="link danger" onClick={() => unlink(t.collection)}>Unlink</button>
+              <button className="link" onClick={() => reset(t.key)}>Reset</button>
+              <button className="link danger" onClick={() => unlink(t.key)}>Unlink</button>
             </div>
           </div>
         ))}
@@ -86,23 +93,27 @@ export default function Tables({ state, run }) {
         {detectError && <p className="error-text">{detectError}</p>}
         {suggestions && unlinked.length === 0 && <p className="muted">Every collection is already linked.</p>}
         {unlinked.map((s) => (
-          <div className="item" key={s.collection}>
+          <div className="item" key={s.key}>
             <div>
-              <b>{s.collection}</b>
+              <b>{s.collection}</b> <span className="muted small">in {s.database}</span>
               <div className="muted small">{s.notion_title ? `→ ${s.notion_title}` : 'no matching Notion database'}</div>
             </div>
             <div className="actions">
               {s.notion_db && (
                 <button
                   disabled={!!busy}
-                  onClick={() => save({ collection: s.collection, notion_db: s.notion_db, title_field: '_id' })}
+                  onClick={() =>
+                    save({ database: s.database, collection: s.collection, notion_db: s.notion_db, title_field: '_id' })
+                  }
                 >
                   Link
                 </button>
               )}
               <button
                 className="link"
-                onClick={() => setForm({ ...EMPTY, collection: s.collection, notion_db: s.notion_db || '' })}
+                onClick={() =>
+                  setForm({ ...EMPTY, database: s.database, collection: s.collection, notion_db: s.notion_db || '' })
+                }
               >
                 Customise
               </button>
@@ -112,11 +123,19 @@ export default function Tables({ state, run }) {
       </section>
 
       <section className="card">
-        <h3>{state.tables.some((t) => t.collection === form.collection) ? 'Edit link' : 'Add link'}</h3>
-        <label>Mongo collection</label>
-        <select value={form.collection} onChange={set('collection')}>
+        <h3>{state.tables.some((t) => t.key === formKey) ? 'Edit link' : 'Add link'}</h3>
+        <label>Mongo database</label>
+        <select value={form.database} onChange={setDatabase}>
           <option value="">Choose…</option>
-          {state.collections.map((c) => (
+          {Object.keys(state.sources).map((d) => (
+            <option key={d} value={d}>{d}</option>
+          ))}
+        </select>
+
+        <label>Collection</label>
+        <select value={form.collection} onChange={set('collection')} disabled={!form.database}>
+          <option value="">{form.database ? 'Choose…' : 'Pick a database first'}</option>
+          {collections.map((c) => (
             <option key={c} value={c}>{c}</option>
           ))}
         </select>
@@ -141,7 +160,7 @@ export default function Tables({ state, run }) {
         <input placeholder="e.g. why.parameters, detail" value={form.exclude} onChange={set('exclude')} />
 
         <div className="row">
-          <button disabled={!form.collection || !form.notion_db || !!busy} onClick={() => save(form)}>
+          <button disabled={!form.database || !form.collection || !form.notion_db || !!busy} onClick={() => save(form)}>
             {busy === 'save' ? 'Saving…' : 'Save link'}
           </button>
           <button className="secondary" onClick={() => setForm(EMPTY)}>Clear</button>

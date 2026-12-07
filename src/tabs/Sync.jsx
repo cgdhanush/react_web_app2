@@ -17,7 +17,7 @@ export default function Sync({ state, run, refresh }) {
 
   const sync = async (collections) => {
     setBusy(collections ? collections[0] : 'all')
-    await run('sync', collections ? { collections } : {})
+    await run('sync', collections ? { links: collections } : {})
     setBusy('')
   }
 
@@ -52,13 +52,16 @@ export default function Sync({ state, run, refresh }) {
             </thead>
             <tbody>
               {state.status.map((r) => (
-                <tr key={r.collection}>
-                  <td>{r.collection}</td>
+                <tr key={r.key}>
+                  <td>
+                    {r.collection}
+                    <div className="muted small">{r.database}</div>
+                  </td>
                   <td>{r.mongo}</td>
                   <td className={r.synced < r.mongo ? 'warn-text' : ''}>{r.synced}</td>
                   <td>
-                    <button className="link" disabled={disabled} onClick={() => sync([r.collection])}>
-                      {busy === r.collection ? '…' : 'Sync'}
+                    <button className="link" disabled={disabled} onClick={() => sync([r.key])}>
+                      {busy === r.key ? '…' : 'Sync'}
                     </button>
                   </td>
                 </tr>
@@ -79,10 +82,10 @@ export default function Sync({ state, run, refresh }) {
               {last.source}
             </p>
             {last.fatal && <p className="error-text">{last.fatal}</p>}
-            {Object.entries(last.tables || {}).map(([coll, st]) => (
-              <div className="item" key={coll}>
+            {Object.entries(last.tables || {}).map(([link, st]) => (
+              <div className="item" key={link}>
                 <div>
-                  <b>{coll}</b>
+                  <b>{link}</b>
                   <div className="small">
                     {st.created || 0} created · {st.updated || 0} updated · {st.unchanged || 0} unchanged
                     {st.failed ? ` · ${st.failed} failed` : ''}

@@ -20,13 +20,16 @@ export default function Connections({ state, run }) {
       <section className="card">
         <h3>MongoDB</h3>
         <p>
-          Database <code>{state.mongo_db}</code>
+          Cluster
           <span className={`pill ${state.mongo_error ? 'bad' : 'good'}`}>
-            {state.mongo_error ? 'error' : 'connected'}
+            {state.mongo_error ? 'error' : `${Object.keys(state.sources).length} databases`}
           </span>
         </p>
         {state.mongo_error && <p className="error-text">{state.mongo_error}</p>}
-        <p className="muted small">The connection string lives in the Lambda's MONGO_URI setting.</p>
+        <p className="muted small">
+          The connection string lives in the Lambda's MONGO_URI setting. Bot settings are kept in the{' '}
+          <code>{state.config_db}</code> database.
+        </p>
         <button onClick={() => go('mongo', 'test_mongo')} disabled={!!busy}>
           {busy === 'mongo' ? 'Testing…' : 'Test connection'}
         </button>
