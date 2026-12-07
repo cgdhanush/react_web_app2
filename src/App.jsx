@@ -3,6 +3,15 @@ import { call, insideTelegram, tg } from './api.js'
 import Connections from './tabs/Connections.jsx'
 import Tables from './tabs/Tables.jsx'
 import Sync from './tabs/Sync.jsx'
+import ErrorBoundary from './ErrorBoundary.jsx'
+
+// Fill in anything the API left out, so an older or partial response can't crash a tab.
+const normalize = (s) => ({
+  ...s,
+  sources: s.sources || {},
+  tables: s.tables || [],
+  status: s.status || [],
+})
 
 const TABS = [
   { id: 'connections', label: 'Connections' },
@@ -18,7 +27,7 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      setState(await call('state'))
+      setState(normalize(await call('state')))
       setError('')
     } catch (e) {
       setError(e.message)
@@ -50,7 +59,7 @@ export default function App() {
   }, [refresh])
 
   useEffect(() => {
-    if (!toast) return
+    if (!toast || !toast.ok) return // errors stay until tapped
     const t = setTimeout(() => setToast(null), 5000)
     return () => clearTimeout(t)
   }, [toast])
@@ -77,11 +86,20 @@ export default function App() {
       {error && <div className="banner error">{error}</div>}
       {!state && !error && <p className="muted center">Loading…</p>}
 
-      {state && tab === 'connections' && <Connections state={state} run={run} />}
-      {state && tab === 'tables' && <Tables state={state} run={run} />}
-      {state && tab === 'sync' && <Sync state={state} run={run} refresh={refresh} />}
+      {state && (
+        <ErrorBoundary key={tab}>
+          {tab === 'connections' && <Connections state={state} run={run} />}
+          {tab === 'tables' && <Tables state={state} run={run} />}
+          {tab === 'sync' && <Sync state={state} run={run} refresh={refresh} />}
+        </ErrorBoundary>
+      )}
 
-      {toast && <div className={`toast ${toast.ok ? 'ok' : 'error'}`}>{toast.text}</div>}
+      {toast && (
+        <div className={`toast ${toast.ok ? 'ok' : 'error'}`} onClick={() => setToast(null)}>
+          {toast.text}
+          {!toast.ok && <div className="small">Tap to dismiss</div>}
+        </div>
+      )}
     </div>
   )
 }
