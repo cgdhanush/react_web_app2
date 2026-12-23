@@ -122,6 +122,10 @@ function App() {
 
   const [selectedJob, setSelectedJob] = useState(null);
 
+  // null means this user is not an admin, so the Users tab stays hidden.
+  const [users, setUsers] = useState(null);
+  const [userForm, setUserForm] = useState({ telegram_id: "", role: "viewer" });
+
   const user = tg?.initDataUnsafe?.user;
 
   const displayName = useMemo(() => {
@@ -131,6 +135,10 @@ function App() {
 
   const loadData = useCallback(async () => {
     setError("");
+
+    api("/api/users")
+      .then((data) => setUsers(data.users))
+      .catch(() => setUsers(null));
 
     try {
       const results = await Promise.allSettled([
@@ -381,6 +389,56 @@ function App() {
     }
   }
 
+  async function run(path, options, message) {
+    setBusy(true);
+    setError("");
+
+    try {
+      await api(path, options);
+      await loadData();
+      notify(message);
+      return true;
+    } catch (err) {
+      handleError(err);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function remove(kind, id, label) {
+    const text = `Remove ${label}?` +
+      (["connections", "destinations"].includes(kind)
+        ? " Mappings that use it will be removed too."
+        : "");
+
+    const done = (ok) => {
+      if (!ok) return;
+
+      // Drop any form selection that may point at the removed item.
+      setMappingForm((old) => ({
+        ...old, connection_id: "", destination_id: "", source_object: ""
+      }));
+      setObjects([]);
+      setColumns([]);
+      run(`/api/${kind}/${encodeURIComponent(id)}`, { method: "DELETE" }, "Removed.");
+    };
+
+    if (tg?.isVersionAtLeast?.("6.2")) tg.showConfirm(text, done);
+    else done(window.confirm(text));
+  }
+
+  async function submitUser(event) {
+    event.preventDefault();
+
+    const ok = await run("/api/users", {
+      method: "POST",
+      body: JSON.stringify(userForm)
+    }, "User saved.");
+
+    if (ok) setUserForm({ telegram_id: "", role: "viewer" });
+  }
+
   async function startSync(mappingId) {
     setBusy(true);
     setError("");
@@ -462,7 +520,8 @@ function App() {
             ["connections", "Neon"],
             ["destinations", "Notion"],
             ["mappings", "Mappings"],
-            ["jobs", "Jobs"]
+            ["jobs", "Jobs"],
+            ...(users ? [["users", "Users"]] : [])
           ].map(([id, label]) => (
             <button
               key={id}
@@ -553,6 +612,13 @@ function App() {
                         <small className="id-text">{getId(item)}</small>
                       </div>
                       <span className="status-pill">Connected</span>
+                      <button
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => remove("connections", getId(item), item.name || "this connection")}
+                      >
+                        Remove
+                      </button>
                     </div>
                   )) : <EmptyState text="No Neon connections added yet." />}
                 </div>
@@ -630,6 +696,13 @@ function App() {
                         <small className="id-text">{getId(item)}</small>
                       </div>
                       <span className="status-pill">Saved</span>
+                      <button
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => remove("destinations", getId(item), item.name || "this destination")}
+                      >
+                        Remove
+                      </button>
                     </div>
                   )) : <EmptyState text="No Notion destinations added yet." />}
                 </div>
@@ -857,6 +930,13 @@ function App() {
                       <div className="mapping-footer">
                         <small className="id-text">{getId(item)}</small>
                         <button
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => remove("mappings", getId(item), item.name || "this mapping")}
+                      >
+                        Remove
+                      </button>
+                        <button
                           className="button primary"
                           onClick={() => startSync(getId(item))}
                           disabled={busy}
@@ -866,6 +946,59 @@ function App() {
                       </div>
                     </div>
                   )) : <EmptyState text="No mappings created yet." />}
+                </div>
+              </section>
+            )}
+
+            {activeTab === "users" && users && (
+              <section>
+                <SectionHeader title="Users" description="Control who can use this app." />
+
+                <form className="panel form-panel" onSubmit={submitUser}>
+                  <Field label="Telegram user ID">
+                    <input
+                      required
+                      inputMode="numeric"
+                      pattern="[0-9]+"
+                      value={userForm.telegram_id}
+                      onChange={(e) => setUserForm({ ...userForm, telegram_id: e.target.value })}
+                    />
+                  </Field>
+
+                  <Field label="Role">
+                    <select
+                      value={userForm.role}
+                      onChange={(e) => setUserForm({ ...userForm, role: e.target.value })}
+                    >
+                      <option value="viewer">Viewer</option>
+                      <option value="operator">Operator</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </Field>
+
+                  <button type="submit" className="button primary" disabled={busy}>
+                    Add or update user
+                  </button>
+                </form>
+
+                <div className="card-list">
+                  {users.map((item) => (
+                    <div className="panel connection-card" key={item.telegram_id}>
+                      <div className="item-content">
+                        <h3>{item.username || item.telegram_id}</h3>
+                        <p>{item.role}</p>
+                      </div>
+                      {item.telegram_id !== user?.id && (
+                        <button
+                          className="text-button"
+                          disabled={busy}
+                          onClick={() => remove("users", item.telegram_id, item.username || "this user")}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  ))}
                 </div>
               </section>
             )}
