@@ -57,7 +57,8 @@ async function api(path, options = {}) {
     );
   }
 
-  return data;
+  // The API wraps results as { ok, data }.
+  return data.data ?? data;
 }
 
 function getArray(data, ...keys) {
@@ -164,7 +165,7 @@ function App() {
 
       const failed = results.find((result) => result.status === "rejected");
 
-      if (failed && results.every((result) => result.status === "rejected")) {
+      if (failed) {
         throw failed.reason;
       }
     } catch (err) {
@@ -237,7 +238,11 @@ function App() {
     try {
       await api("/api/destinations", {
         method: "POST",
-        body: JSON.stringify(destinationForm)
+        body: JSON.stringify({
+          name: destinationForm.name,
+          token: destinationForm.notion_token,
+          database_id: destinationForm.database_id
+        })
       });
 
       setDestinationForm({
@@ -283,7 +288,7 @@ function App() {
     }
   }
 
-  async function discoverColumns(objectName) {
+  async function discoverColumns(objectName, schema = mappingForm.source_schema) {
     if (!mappingForm.connection_id || !objectName) return;
 
     setDiscoveringColumns(true);
@@ -291,7 +296,7 @@ function App() {
 
     try {
       const params = new URLSearchParams({
-        schema: mappingForm.source_schema,
+        schema,
         object: objectName
       });
 
@@ -304,10 +309,10 @@ function App() {
       setColumns(list);
 
       if (list.length && !list.some((column) => {
-        const name = typeof column === "string" ? column : column.name;
+        const name = typeof column === "string" ? column : column.column_name;
         return name === mappingForm.primary_key;
       })) {
-        const first = typeof list[0] === "string" ? list[0] : list[0].name;
+        const first = typeof list[0] === "string" ? list[0] : list[0].column_name;
 
         setMappingForm((old) => ({
           ...old,
@@ -341,9 +346,9 @@ function App() {
         destination_id: mappingForm.destination_id,
         source_schema: mappingForm.source_schema,
         source_object: mappingForm.source_object,
-        primary_key: mappingForm.primary_key,
-        external_id_property: mappingForm.external_id_property,
-        field_mapping: fieldMapping
+        primary_key_column: mappingForm.primary_key,
+        notion_external_id_property: mappingForm.external_id_property,
+        property_mapping: fieldMapping
       };
 
       await api("/api/mappings", {
@@ -516,7 +521,7 @@ function App() {
                     <Field label="Neon connection string">
                       <input
                         required
-                        type="password"
+                        type="text"
                         placeholder="postgresql://user:password@host.neon.tech/dbname"
                         value={connectionForm.database_url}
                         onChange={(e) => setConnectionForm({
@@ -703,29 +708,30 @@ function App() {
                     <Field label="Source table / view / materialized view">
                       <select
                         required
-                        value={mappingForm.source_object}
+                        value={mappingForm.source_object
+                          ? JSON.stringify([mappingForm.source_schema, mappingForm.source_object])
+                          : ""}
                         onChange={(e) => {
-                          const value = e.target.value;
+                          const [schema, name] = e.target.value
+                            ? JSON.parse(e.target.value)
+                            : [mappingForm.source_schema, ""];
 
                           setMappingForm({
                             ...mappingForm,
-                            source_object: value
+                            source_schema: schema,
+                            source_object: name
                           });
-
-                          discoverColumns(value);
+                          setColumns([]);
+                          discoverColumns(name, schema);
                         }}
                       >
                         <option value="">Select an object</option>
-                        {objects.map((item, index) => {
-                          const name = typeof item === "string" ? item : (
-                            item.name || item.table_name || item.object_name
-                          );
-
-                          const type = typeof item === "string" ? "" : item.type;
+                        {objects.map((item) => {
+                          const value = JSON.stringify([item.schema_name, item.object_name]);
 
                           return (
-                            <option key={`${name}-${index}`} value={name}>
-                              {name}{type ? ` (${type})` : ""}
+                            <option key={value} value={value}>
+                              {item.schema_name}.{item.object_name} ({item.object_type})
                             </option>
                           );
                         })}
@@ -741,7 +747,7 @@ function App() {
                         })}
                       >
                         {columns.length ? columns.map((column, index) => {
-                          const name = typeof column === "string" ? column : column.name;
+                          const name = typeof column === "string" ? column : column.column_name;
 
                           return (
                             <option key={`${name}-${index}`} value={name}>
@@ -818,7 +824,7 @@ function App() {
 }`}</pre>
                       <p>
                         Left side: Notion property name. Right side: Neon column name.
-                        Property types must match what your backend supports.
+                        Property types are read from your Notion database.
                       </p>
                     </div>
 
@@ -928,7 +934,7 @@ function App() {
             <Detail label="Created" value={selectedJob.created_at} />
             <Detail label="Started" value={selectedJob.started_at} />
             <Detail label="Finished" value={selectedJob.finished_at} />
-            <Detail label="Processed" value={selectedJob.processed_count ?? selectedJob.processed} />
+            <Detail label="Processed" value={selectedJob.rows_processed} />
             <Detail label="Error" value={selectedJob.error_message || selectedJob.error} />
           </div>
         </div>
